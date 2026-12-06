@@ -126,6 +126,7 @@ gp:
   seed: 42
   target_horizon: 1          # days ahead the IC is measured on (fwd_returns or fwd_returns_5)
   turnover_penalty: 0.0      # IC points subtracted per unit of daily turnover (0 = off)
+  pset: basic
 
 backtest:
   quantile: 0.2 # long top 20%, short bottom 20%

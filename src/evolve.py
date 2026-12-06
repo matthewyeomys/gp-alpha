@@ -9,12 +9,18 @@ from src import operators as ops
 from src.fitness import fitness, BAD_SCORE
 from src.backtest import long_short_weights, backtest, summarize
 
-INPUTS = ["open", "high", "low", "close", "volume", "returns"]
+BASIC_INPUTS = ["open", "high", "low", "close", "volume", "returns"]
+EXTENDED_INPUTS = BASIC_INPUTS + ["overnight", "intraday", "dollar_volume"]
+INPUTS = BASIC_INPUTS
 WINDOWS = [5, 10, 20]
 
-def build_pset():
-    pset = gp.PrimitiveSet("MAIN", len(INPUTS))
-    pset.renameArguments(**{f"ARG{i}": name for i, name in enumerate(INPUTS)})
+def inputs_for(kind: str = "basic") -> list[str]:
+    return EXTENDED_INPUTS if kind == "extended" else BASIC_INPUTS
+
+def build_pset(kind: str = "basic"):
+    names = inputs_for(kind)
+    pset = gp.PrimitiveSet("MAIN", len(names))
+    pset.renameArguments(**{f"ARG{i}": name for i, name in enumerate(names)})
 
     for f in [ops.add, ops.sub, ops.mul, ops.div]:
         pset.addPrimitive(f, 2, name = f.__name__)
@@ -23,6 +29,17 @@ def build_pset():
     for d in WINDOWS:
         for f in [ops.delta, ops.delay, ops.ts_mean, ops.ts_std]:
             pset.addPrimitive(partial(f, d = d), 1, name = f"{f.__name__}_{d}")
+
+    if kind == "extended":
+        for d in WINDOWS:
+            for f in [ops.ts_max, ops.ts_min, ops.ts_rank]:
+                pset.addPrimitive(partial(f, d=d), 1, name = f"{f.__name__}_{d}")
+        for d in [10, 20]:
+            pset.addPrimitive(partial(ops.ts_corr, d=d), 2, name = f"ts_corr_{d}")
+        for f, name in [(ops.abs_, "abs"), (ops.sign, "sign"),
+                        (ops.log_, "log"), (ops.zscore, "zscore")]:
+            pset.addPrimitive(f, 1, name=name)
+
     return pset
 
 def make_toolbox(pset, train_inputs, train_fwd, cfg):
