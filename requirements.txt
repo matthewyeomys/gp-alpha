@@ -1,0 +1,9 @@
+pandas
+numpy
+yfinance
+pyarrow
+pyyaml
+deap
+matplotlib
+pytest
+scipy

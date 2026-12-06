@@ -1,0 +1,11 @@
+# environment
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# data (rebuilt by scripts/01_get_data.py)
+data/
+
+# macOS
+.DS_Store
