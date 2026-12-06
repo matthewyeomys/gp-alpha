@@ -6,7 +6,7 @@ FIELDS = ["open", "high", "low", "close", "volume"]
 
 def download_prices(tickers, start, end, raw_dir = "data/raw", force = False) -> pd.DataFrame:
     """Download daily OHLCV for all tickers, caching the result in raw_dir."""
-    path = os.path.join(raw_dir, "prices.parquet")
+    path = os.path.join(raw_dir, f"prices_{start}_{end}.parquet")
 
     if os.path.exists(path) and not force:
         return pd.read_parquet(path)
@@ -38,20 +38,29 @@ def clean_panels(
         panels: dict[str, pd.DataFrame],
         max_missing_frac: float = 0.05,
         ffill_limit: int = 5,
+        universe = None
 ) -> tuple[dict[str, pd.DataFrame], list[str]]:
     """ Clean OHLCV panels. """
     close = panels["close"]
 
-    missing_frac = close.isna().mean()
-    dropped = missing_frac[missing_frac > max_missing_frac].index.tolist()
-    keep = close.columns.difference(dropped)
+    if universe is not None:
+        keep = pd.Index(sorted(universe))
+        missing = keep.difference(close.columns)
+        if len(missing):
+            raise ValueError(f"universe tickers missing from download: {list(missing)}")
+        dropped = sorted(close.columns.difference(keep))
+    else:
+        missing_frac = close.isna().mean()
+        dropped = missing_frac[missing_frac > max_missing_frac].index.tolist()
+        keep = close.columns.difference(dropped)
+
     cleaned = {f: p[keep] for f, p in panels.items()}
 
     has_data = cleaned["close"].notna().any(axis = 1)
     cleaned = {f: p.loc[has_data] for f, p in cleaned.items()}
 
     for f in ["open", "high", "low", "close"]:
-        cleaned[f] - cleaned[f].ffill(limit = ffill_limit)
+        cleaned[f] = cleaned[f].ffill(limit = ffill_limit)
 
     return cleaned, dropped
 
