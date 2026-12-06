@@ -82,6 +82,23 @@ def add_returns(panels: dict[str, pd.DataFrame], horizons=(5,)) -> dict[str, pd.
         out[f"fwd_returns_{h}"] = close.shift(-h) / close - 1
     return out
 
+def add_features(panels: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Add overnight, intraday and dollar volume.
+    
+        overnight[t]            = open[t] / close[t - 1] - 1
+        intraday[t]             = close[t] / open[t] - 1   
+        dollar_volume[t]        = close[t] * volume[t]   
+    """
+    out = dict(panels)
+    opn, close = panels["open"], panels["close"]
+    volume = panels["volume"]
+
+    out["overnight"] = opn / close.shift(1) - 1
+    out["intraday"] = close / opn - 1
+    out["dollar_volume"] = close * volume
+    return out
+
+
 def save_panels(panels: dict[str, pd.DataFrame], folder: str) -> None:
     """Save each panel as folder/<field>.parquet"""
     os.makedirs(folder, exist_ok = True)

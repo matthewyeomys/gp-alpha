@@ -7,7 +7,7 @@ os.chdir(ROOT)
 
 import pandas as pd
 from src.utils import load_config
-from src.data import download_prices, to_panels, clean_panels, add_returns, save_panels
+from src.data import download_prices, to_panels, clean_panels, add_returns, add_features, save_panels
 
 universe = None
 if Path("universe.csv").exists():
@@ -23,6 +23,7 @@ raw = download_prices(d["tickers"], d["start"], d["end"], d["raw_dir"])
 panels = to_panels(raw)
 panels, dropped = clean_panels(panels, d["max_missing_frac"], universe = universe)
 panels = add_returns(panels)
+panels = add_features(panels)
 save_panels(panels, d["processed_dir"])
 
 print(f"Dropped {len(dropped)} tickers: {dropped}")
