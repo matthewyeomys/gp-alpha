@@ -6,7 +6,7 @@ from functools import partial
 from deap import base, creator, gp, tools, algorithms
 
 from src import operators as ops
-from src.fitness import fitness, BAD_SCORE
+from src.fitness import fitness, neutralize, BAD_SCORE
 from src.backtest import long_short_weights, backtest, summarize
 
 BASIC_INPUTS = ["open", "high", "low", "close", "volume", "returns"]
@@ -42,7 +42,9 @@ def build_pset(kind: str = "basic"):
 
     return pset
 
-def make_toolbox(pset, train_inputs, train_fwd, cfg):
+def make_toolbox(pset, train_inputs, train_fwd, cfg, train_ref=None):
+    """DEAP toolbox. If train_ref is given, fitness scores only the part of each
+    signal that is NOT explained by train_ref (orthogonal alpha search)."""
     if not hasattr(creator, "FitnessMax"):
         creator.create("FitnessMax", base.Fitness, weights = (1.0,))
         creator.create("Individual", gp.PrimitiveTree, fitness=creator.FitnessMax)
@@ -67,7 +69,8 @@ def make_toolbox(pset, train_inputs, train_fwd, cfg):
                 func = tb.compile(expr=ind)
                 with np.errstate(all="ignore"):
                     signal = func(*train_inputs)
-                ic = fitness(signal, train_fwd)
+                scored = signal if train_ref is None else neutralize(signal, train_ref)
+                ic = fitness(scored, train_fwd)
                 if ic != BAD_SCORE and lam_turnover > 0:
                     w = long_short_weights(signal.replace([np.inf, -np.inf], np.nan), quantile)
                     turnover = w.diff().abs().sum(axis=1).mean()
@@ -111,11 +114,13 @@ def run(tb, cfg):
     return pop, log, hof
 
 
-def score_on(tb, ind, inputs, fwd):
-    """IC of one formula on any period (used for validation, never for selection)."""
+def score_on(tb, ind, inputs, fwd, ref=None):
+    """IC of one formula on any period (used for validation, never for selection).
+    With ref, scores only the part of the signal not explained by ref."""
     try:
         with np.errstate(all="ignore"):
-            s = fitness(tb.compile(expr=ind)(*inputs), fwd)
+            sig = tb.compile(expr=ind)(*inputs)
+            s = fitness(sig if ref is None else neutralize(sig, ref), fwd)
     except Exception:
         s = BAD_SCORE
     return s if np.isfinite(s) else BAD_SCORE
@@ -133,12 +138,14 @@ def trade_on(tb, ind, inputs, fwd1, cfg):
         return np.nan, np.nan
 
 
-def run_tracked(tb, cfg, val_inputs, val_fwd, verbose=True, val_fwd1=None):
+def run_tracked(tb, cfg, val_inputs, val_fwd, verbose=True, val_fwd1=None, val_ref=None):
     """Evolve, recording the best formula's train and validation scores every generation.
 
     val_fwd:  validation target (the forward returns IC is measured on)
     val_fwd1: optional 1-day validation forward returns; if given, also records the
               best formula's validation turnover and net Sharpe after costs.
+    val_ref:  optional validation reference signal. If given, "val" is the orthogonal
+              IC (beyond val_ref) and "val_raw" the ordinary IC.
     """
     g = cfg["gp"]
     random.seed(g["seed"]); np.random.seed(g["seed"])
@@ -165,17 +172,19 @@ def run_tracked(tb, cfg, val_inputs, val_fwd, verbose=True, val_fwd1=None):
 
         key = str(best)
         if key not in val_cache:                     # best often unchanged for many generations
-            v_ic = score_on(tb, best, val_inputs, val_fwd)
+            v_ic = score_on(tb, best, val_inputs, val_fwd, ref=val_ref)
+            v_raw = score_on(tb, best, val_inputs, val_fwd) if val_ref is not None else v_ic
             v_to, v_sh = trade_on(tb, best, val_inputs, val_fwd1, cfg) if val_fwd1 is not None else (np.nan, np.nan)
-            val_cache[key] = (v_ic, v_to, v_sh)
-        v_ic, v_to, v_sh = val_cache[key]
+            val_cache[key] = (v_ic, v_raw, v_to, v_sh)
+        v_ic, v_raw, v_to, v_sh = val_cache[key]
 
         records.append({
             "gen": gen,
-            "train": best.raw_ic,                    # raw IC, comparable with val
+            "train": best.raw_ic,                    # IC used in fitness (orthogonal if train_ref given)
             "train_penalised": best.fitness.values[0],
             "train_turnover": best.turnover,
             "val": v_ic,
+            "val_raw": v_raw,
             "val_turnover": v_to,
             "val_net_sharpe": v_sh,
             "size": len(best),
